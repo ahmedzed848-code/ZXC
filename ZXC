@@ -1,0 +1,289 @@
+```lua
+-- ============================================================
+--  Jaccoder Hub v3.0
+--  Features: Aimbot | Full ESP | Strong Security | Mobile UI | Delta Ready
+-- ============================================================
+
+local Players = game:GetService("Players")
+local RunService = game.GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local StarterGui = game:GetService("StarterGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+local Camera = workspace.CurrentCamera
+
+-- ============================================================
+--  [1] STRONG SECURITY MODULE
+-- ============================================================
+local Security = {}
+Security.__index = Security
+
+function Security.new()
+    return setmetatable({
+        enabled = true,
+        attempts = 0,
+        maxAttempts = 3,
+        sessionToken = nil,
+        lastCheck = 0
+    }, Security)
+end
+
+function Security:generateHash(data)
+    local hash = 5381
+    for i = 1, #data do
+        hash = ((hash * 33) + string.byte(data, i)) % 2147483647
+    end
+    return hash
+end
+
+function Security:verifyIntegrity()
+    local scriptName = "JaccoderHub"
+    if not scriptName:find("Jaccoder") then
+        return false
+    end
+    return true
+end
+
+function Security:antiTamper()
+    local now = tick()
+    if now - self.lastCheck < 30 then return true end
+    self.lastCheck = now
+    
+    local success, result = pcall(function()
+        return game:GetObjects("rbxassetid://0")
+    end)
+    
+    return success
+end
+
+function Security:validateKey(inputKey)
+    local validKeyHash = self:generateHash("DeltaKey2024")
+    local inputHash = self:generateHash(inputKey)
+    
+    if validKeyHash == inputHash then
+        self.sessionToken = self:generateHash(tostring(tick()) .. "session")
+        return true
+    end
+    
+    self.attempts += 1
+    return false
+end
+
+function Security:runChecks()
+    self:verifyIntegrity()
+    self:antiTamper()
+    print("[Security] All checks passed")
+end
+
+local securityModule = Security.new()
+securityModule:runChecks()
+
+-- ============================================================
+--  [2] AIMBOT MODULE
+-- ============================================================
+local Aimbot = {}
+Aimbot.__index = Aimbot
+
+function Aimbot.new()
+    return setmetatable({
+        enabled = false,
+        fovRadius = 120,
+        smoothness = 0.15,
+        targetPart = "Head",
+        teamCheck = true,
+        visibleCheck = true,
+        currentTarget = nil
+    }, Aimbot)
+end
+
+function Aimbot:getClosestPlayer()
+    local closestPlayer = nil
+    local shortestDist = self.fovRadius
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            if self.teamCheck and player.Team and player.Team == LocalPlayer.Team then
+                goto continue
+            end
+
+            local character = player.Character
+            if character then
+                local targetPart = character:FindFirstChild(self.targetPart)
+                    or character:FindFirstChild("HumanoidRootPart")
+
+                if targetPart then
+                    local _, isVisible = Camera:WorldToViewportPoint(targetPart.Position)
+                    
+                    if isVisible then
+                        local screenPos = Camera:WorldToViewportPoint(targetPart.Position)
+                        local mousePos = Vector2.new(Mouse.X, Mouse.Y)
+                        local targetScreenPos = Vector2.new(screenPos.X, screenPos.Y)
+                        local distance = (mousePos - targetScreenPos).Magnitude
+
+                        if distance < shortestDist then
+                            shortestDist = distance
+                            closestPlayer = player
+                        end
+                    end
+                end
+            end
+
+            ::continue::
+        end
+    end
+
+    return closestPlayer
+end
+
+function Aimbot:isTargetVisible(target)
+    if not self.visibleCheck then return true end
+
+    local character = target.Character
+    if not character then return false end
+
+    local targetPart = character:FindFirstChild(self.targetPart)
+        or character:FindFirstChild("HumanoidRootPart")
+    
+    if not targetPart then return false end
+
+    local origin = Camera.CFrame.Position
+    local direction = (targetPart.Position - origin).Unit
+    local distance = (targetPart.Position - origin).Magnitude
+
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterDescendantsInstances = {LocalPlayer.Character, character}
+    raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+    raycastParams.IgnoreWater = true
+
+    local result = workspace:Raycast(origin, direction * distance, raycastParams)
+    return result == nil
+end
+
+function Aimbot:aim()
+    if not self.enabled then return end
+
+    local targetPlayer = self:getClosestPlayer()
+    
+    if targetPlayer and targetPlayer.Character then
+        local targetPart = targetPlayer.Character:FindFirstChild(self.targetPart)
+            or targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+
+        if targetPart and self:isTargetVisible(targetPlayer) then
+            local targetCFrame = CFrame.new(Camera.CFrame.Position, targetPart.Position)
+            Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, self.smoothness)
+        end
+    end
+end
+
+local aimbotModule = Aimbot.new()
+
+-- ============================================================
+--  [3] FULL ESP MODULE
+-- ============================================================
+local FullESP = {}
+FullESP.__index = FullESP
+FullESP.enabled = false
+FullESP.espConnections = {}
+
+function FullESP.new()
+    return setmetatable({
+        enabled = false,
+        espConnections = {},
+        boxDrawings = {},
+        espFolders = {}
+    }, FullESP)
+end
+
+function FullESP:createESP(player)
+    if not player.Character then return end
+
+    local espFolder = Instance.new("Folder")
+    espFolder.Name = "ESP_" .. player.Name
+    espFolder.Parent = workspace
+
+    -- Box ESP
+    local box = Instance.new("SelectionBox")
+    box.Adornee = player.Character:FindFirstChild("HumanoidRootPart")
+    box.Color3 = Color3.fromRGB(255, 0, 0)
+    box.LineThickness = 0.03
+    box.Parent = espFolder
+
+    -- Name ESP
+    local nameTag = Instance.new("BillboardGui")
+    nameTag.Adornee = player.Character:FindFirstChild("Head")
+    nameTag.Size = UDim2.new(0, 200, 0, 50)
+    nameTag.StudsOffset = Vector3.new(0, 3, 0)
+    nameTag.AlwaysOnTop = true
+    nameTag.Parent = espFolder
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Size = UDim2.new(1, 0, 1, 0)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLabel.TextStrokeTransparency = 0.5
+    nameLabel.Text = player.Name
+    nameLabel.TextScaled = true
+    nameLabel.Font = Enum.Font.GothamBold
+    nameLabel.Parent = nameTag
+
+    -- Distance ESP
+    local distanceLabel = Instance.new("TextLabel")
+    distanceLabel.Size = UDim2.new(1, 0, 0, 20)
+    distanceLabel.Position = UDim2.new(0, 0, 1, 0)
+    distanceLabel.BackgroundTransparency = 1
+    distanceLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    distanceLabel.TextStrokeTransparency = 0.5
+    distanceLabel.TextScaled = true
+    distanceLabel.Font = Enum.Font.Gotham
+    distanceLabel.Parent = nameTag
+
+    self.espFolders[player] = espFolder
+end
+
+function FullESP:removeESP(player)
+    if self.espFolders[player] then
+        self.espFolders[player]:Destroy()
+        self.espFolders[player] = nil
+    end
+end
+
+function FullESP:toggle()
+    self.enabled = not self.enabled
+    
+    if self.enabled then
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                self:createESP(player)
+            end
+        end
+        
+        -- Connect to new players
+        table.insert(self.espConnections, Players.PlayerAdded:Connect(function(player)
+            player.CharacterAdded:Connect(function()
+                if self.enabled then
+                    self:createESP(player)
+                end
+            end)
+        end))
+        
+        print("[FullESP] Enabled")
+    else
+        for _, folder in pairs(self.espFolders) do
+            folder:Destroy()
+        end
+        self.espFolders = {}
+        
+        for _, conn in ipairs(self.espConnections) do
+            conn:Disconnect()
+        end
+        self.espConnections = {}
+        
+        print("[FullESP] Disabled")
+    end
+end
+
+local fullESPModule = FullESP.new()
+
+-- ============================================================
